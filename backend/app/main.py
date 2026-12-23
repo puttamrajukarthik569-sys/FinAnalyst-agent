@@ -29,14 +29,14 @@ QOQ_SPEND_SPIKE_THRESHOLD_PCT = 20
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    print("[startup] Loading sentence-transformer embedding model", flush=True)
-    await asyncio.to_thread(get_embedding_model)
-    print("[startup] Sentence-transformer embedding model ready", flush=True)
-    async with SessionLocal() as session:
-        pdf_path = await seed_database(session)
-        chunk_count = await session.scalar(select(func.count()).select_from(DocumentChunk))
-        if not chunk_count:
-            await ingest_pdf(session, pdf_path)
+    # print("[startup] Loading sentence-transformer embedding model", flush=True)
+    # await asyncio.to_thread(get_embedding_model)
+    # print("[startup] Sentence-transformer embedding model ready", flush=True)
+    # async with SessionLocal() as session:
+        # pdf_path = await seed_database(session)
+        # chunk_count = await session.scalar(select(func.count()).select_from(DocumentChunk))
+        # if not chunk_count:
+            # await ingest_pdf(session, pdf_path)
     yield
 
 
