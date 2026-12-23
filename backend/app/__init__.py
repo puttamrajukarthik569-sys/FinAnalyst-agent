@@ -1,0 +1,1 @@
+"""FinPulse AI backend application."""

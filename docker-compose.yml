@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: finpulse-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-finpulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-finpulse}
+      POSTGRES_DB: ${POSTGRES_DB:-finpulse}
+    ports:
+      - "5432:5432"
+    volumes:
+      - finpulse_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-finpulse} -d ${POSTGRES_DB:-finpulse}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: ./backend
+    container_name: finpulse-backend
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-finpulse}:${POSTGRES_PASSWORD:-finpulse}@postgres:5432/${POSTGRES_DB:-finpulse}
+      PDF_STORAGE_DIR: /app/data/pdfs
+    ports:
+      - "8000:8000"
+    volumes:
+      - finpulse_pdfs:/app/data/pdfs
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: finpulse-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  finpulse_pgdata:
+  finpulse_pdfs:
