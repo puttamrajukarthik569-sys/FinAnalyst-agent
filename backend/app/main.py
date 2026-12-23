@@ -49,8 +49,8 @@ app = FastAPI(
 cors_origins = set(settings.cors_origin_list)
 cors_origins.update(
     {
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
+        "https://finpulse-frontend-x1nw.onrender.com",
+        
     }
 )
 app.add_middleware(
