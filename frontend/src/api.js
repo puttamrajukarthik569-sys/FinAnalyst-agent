@@ -1,4 +1,6 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const API_BASE = (import.meta.env.VITE_API_URL || "https://finpulse-backend-pghf.onrender.com")
+  .trim()
+  .replace(/\/+$/, "");
 
 function hasPayload(value) {
   if (Array.isArray(value)) return value.length > 0;

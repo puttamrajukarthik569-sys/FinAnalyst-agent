@@ -30,27 +30,32 @@ async def hybrid_retrieve(
 ) -> list[dict[str, Any]]:
     settings = get_settings()
     top_k = top_k or settings.rag_top_k
-    result = await session.execute(select(DocumentChunk))
+    result = await session.execute(
+        select(DocumentChunk)
+        .order_by(DocumentChunk.id.desc())
+        .limit(settings.rag_corpus_max_chunks)
+    )
     chunks = list(result.scalars().all())
     if not chunks:
         return []
 
-    embedder = get_embedding_model()
-    query_vector = await asyncio.to_thread(
-        embedder.encode,
-        question,
-        normalize_embeddings=True,
-    )
-    query_embedding = query_vector.tolist()
-
-    distance = DocumentChunk.embedding.cosine_distance(query_embedding)
-    dense_result = await session.execute(
-        select(DocumentChunk)
-        .where(DocumentChunk.embedding.is_not(None))
-        .order_by(distance)
-        .limit(top_k)
-    )
-    dense_chunks = list(dense_result.scalars().all())
+    dense_chunks = []
+    if settings.rag_dense_enabled and any(chunk.embedding is not None for chunk in chunks):
+        embedder = get_embedding_model()
+        query_vector = await asyncio.to_thread(
+            embedder.encode,
+            question,
+            normalize_embeddings=True,
+        )
+        query_embedding = query_vector.tolist()
+        distance = DocumentChunk.embedding.cosine_distance(query_embedding)
+        dense_result = await session.execute(
+            select(DocumentChunk)
+            .where(DocumentChunk.embedding.is_not(None))
+            .order_by(distance)
+            .limit(top_k)
+        )
+        dense_chunks = list(dense_result.scalars().all())
 
     tokenized_corpus = [chunk.content.lower().split() for chunk in chunks]
     bm25 = BM25Okapi(tokenized_corpus)

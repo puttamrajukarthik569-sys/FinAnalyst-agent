@@ -91,7 +91,43 @@ npm install
 npm run dev
 ```
 
-Set `VITE_API_URL` if the backend is not at `http://localhost:8000`.
+For local development, create `frontend/.env.local` with `VITE_API_URL=http://localhost:8000`. Vite reads this value at build/start time; it is not a runtime setting in a prebuilt static site.
+
+## Render deployment
+
+Deploy the existing services separately:
+
+### `finpulse-db`
+
+- Use a PostgreSQL database with the `vector` extension available.
+- Copy its **Internal Database URL** into the backend's `DATABASE_URL` when the backend is in the same Render region. The backend accepts Render `postgres://` / `postgresql://` URLs and translates `sslmode` for asyncpg.
+
+### `FinPulse-backend`
+
+- Deploy as a Docker web service with the repository root directory set to `backend`.
+- The Dockerfile starts Uvicorn on `0.0.0.0:$PORT` (falling back to port 8000).
+- Set `DATABASE_URL` to the `finpulse-db` internal URL.
+- Set `GROQ_API_KEY` and, if needed, `LLM_PROVIDER`, `LLM_MODEL`, `LLM_TEMPERATURE`, and `LLM_BASE_URL`.
+- Set `CORS_ORIGINS` to a comma-separated list containing the deployed frontend origin, for example `https://finpulse-frontend-x1nw.onrender.com`. The known frontend origins and local development origins are also allowed by default.
+- For a 512 MB instance, set `RAG_DENSE_ENABLED=false` and `RAG_CORPUS_MAX_CHUNKS=5000`. This keeps startup and PDF ingestion from loading PyTorch/Sentence Transformers and uses the sparse BM25 retrieval path. Set `RAG_DENSE_ENABLED=true` only on an instance with enough memory for the embedding model; dense pgvector retrieval remains available when enabled.
+- `PDF_STORAGE_DIR` defaults to `/app/data/pdfs`. Uploaded files are processed from a temporary directory and removed after indexing; extracted chunks are stored in Postgres, so the service's ephemeral filesystem is not used as the durable document store.
+- On startup, the backend creates tables, seeds budgets and expenses only when those tables are empty, and indexes the sample policy PDF if it is not already indexed. Startup logs seed/indexing errors instead of hiding them.
+
+### `finpulse-frontend`
+
+- Deploy as a Render Static Site with root directory `frontend`.
+- Build command: `npm install && npm run build`
+- Publish directory: `dist`
+- Set `VITE_API_URL=https://finpulse-backend-pghf.onrender.com` (no trailing slash). Vite embeds this value into the static bundle at build time, so save the variable and trigger a new deploy after changing it.
+- If deploying the frontend from its Dockerfile instead, provide `VITE_API_URL` as a Docker build argument.
+
+### Verify after deployment
+
+- Open `https://finpulse-backend-pghf.onrender.com/health`; expect `{"status":"ok","service":"finpulse-ai"}`.
+- Open the backend's `/api/overview`, `/api/anomalies`, and `/api/policies` routes and confirm they return JSON.
+- Upload a small PDF from the frontend and check the backend logs for ingestion errors and a successful chunk count.
+- In the browser Network panel, confirm frontend calls use the backend hostname rather than `localhost`, and check for CORS or database errors in the backend logs.
+- If Render changes the frontend hostname, add that exact origin to `CORS_ORIGINS`, then redeploy the backend.
 
 ## SQL safety
 

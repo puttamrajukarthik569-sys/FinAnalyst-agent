@@ -28,6 +28,8 @@ class Settings(BaseSettings):
         default="sentence-transformers/all-MiniLM-L6-v2",
         alias="EMBEDDING_MODEL",
     )
+    rag_dense_enabled: bool = Field(default=False, alias="RAG_DENSE_ENABLED")
+    rag_corpus_max_chunks: int = Field(default=5000, ge=1, le=50000, alias="RAG_CORPUS_MAX_CHUNKS")
     rag_top_k: int = Field(default=5, alias="RAG_TOP_K")
     pdf_storage_dir: str = Field(default="./data/pdfs", alias="PDF_STORAGE_DIR")
     cors_origins: str = Field(

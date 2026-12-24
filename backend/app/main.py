@@ -1,5 +1,7 @@
-import asyncio
 import json
+import logging
+import shutil
+import tempfile
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,10 +19,10 @@ from app.config import get_settings
 from app.db.database import SessionLocal, init_db
 from app.db.models import DocumentChunk
 from app.db.seed import seed_database
-from app.rag.embeddings import get_embedding_model
 from app.rag.ingest import ingest_pdf
 
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 CFO_APPROVAL_THRESHOLD = 15_000
 QOQ_SPEND_SPIKE_THRESHOLD_PCT = 20
@@ -29,14 +31,37 @@ QOQ_SPEND_SPIKE_THRESHOLD_PCT = 20
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    # print("[startup] Loading sentence-transformer embedding model", flush=True)
-    # await asyncio.to_thread(get_embedding_model)
-    # print("[startup] Sentence-transformer embedding model ready", flush=True)
-    # async with SessionLocal() as session:
-        # pdf_path = await seed_database(session)
-        # chunk_count = await session.scalar(select(func.count()).select_from(DocumentChunk))
-        # if not chunk_count:
-            # await ingest_pdf(session, pdf_path)
+    try:
+        async with SessionLocal() as session:
+            policy_path = await seed_database(session)
+            sample_chunk_count = await session.scalar(
+                select(func.count())
+                .select_from(DocumentChunk)
+                .where(DocumentChunk.doc_name == policy_path.name)
+            )
+            sample_embedding_count = await session.scalar(
+                select(func.count())
+                .select_from(DocumentChunk)
+                .where(
+                    DocumentChunk.doc_name == policy_path.name,
+                    DocumentChunk.embedding.is_not(None),
+                )
+            )
+            if not sample_chunk_count or (
+                settings.rag_dense_enabled and not sample_embedding_count
+            ):
+                indexed_count = await ingest_pdf(
+                    session,
+                    policy_path,
+                    use_dense_embeddings=settings.rag_dense_enabled,
+                )
+                logger.info(
+                    "[startup] indexed sample policy chunks=%d dense_embeddings=%s",
+                    indexed_count,
+                    settings.rag_dense_enabled,
+                )
+    except Exception:
+        logger.exception("[startup] seed initialization failed; API is starting without seeded data")
     yield
 
 
@@ -49,10 +74,11 @@ app = FastAPI(
 cors_origins = set(settings.cors_origin_list)
 cors_origins.update(
     {
+        "https://finpulse-frontend.onrender.com",
         "https://finpulse-frontend-x1nw.onrender.com",
-        
     }
 )
+cors_origins = {origin.rstrip("/") for origin in cors_origins}
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(cors_origins),
@@ -542,17 +568,41 @@ async def upload_pdf(
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),
 ):
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
+    uploaded_name = Path((file.filename or "").replace("\\", "/")).name
+    if not uploaded_name or not uploaded_name.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are accepted.")
     pdf_dir = Path(settings.pdf_storage_dir)
     pdf_dir.mkdir(parents=True, exist_ok=True)
-    destination = pdf_dir / Path(file.filename).name
-    content = await file.read()
-    if len(content) > 25 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="PDF exceeds 25 MB.")
-    destination.write_bytes(content)
-    chunk_count = await ingest_pdf(session, destination)
-    return {"filename": destination.name, "chunks": chunk_count}
+    upload_dir = Path(tempfile.mkdtemp(prefix="upload-", dir=pdf_dir))
+    destination = upload_dir / uploaded_name
+    total_bytes = 0
+    try:
+        with destination.open("wb") as target:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > 25 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="PDF exceeds 25 MB.")
+                target.write(chunk)
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="The uploaded PDF is empty.")
+        chunk_count = await ingest_pdf(
+            session,
+            destination,
+            use_dense_embeddings=settings.rag_dense_enabled,
+        )
+        return {"filename": uploaded_name, "chunks": chunk_count}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        await session.rollback()
+        logger.exception("PDF ingestion failed for %s", uploaded_name)
+        raise HTTPException(status_code=500, detail="PDF could not be indexed.") from exc
+    finally:
+        await file.close()
+        shutil.rmtree(upload_dir, ignore_errors=True)
 
 
 @app.post("/chat")
