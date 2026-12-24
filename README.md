@@ -64,11 +64,11 @@ docker compose up --build
 
 Services:
 
-- Frontend: http://localhost:5173
-- Backend: http://localhost:8000
-- API docs: http://localhost:8000/docs
-- PostgreSQL: localhost:5432
+## Deployment
 
+- **Live App (Frontend):** https://finpulse-frontend-x1nw.onrender.com
+- **API Base URL (Backend):** https://finpulse-backend-pghf.onrender.com
+- **Database:** PostgreSQL (`finpulse-db` on Render)
 Startup creates the pgvector extension, database tables, realistic 2026 seed records, the sample policy PDF, and RAG chunks.
 
 ### 3. Local backend development
